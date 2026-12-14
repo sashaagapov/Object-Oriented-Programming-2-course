@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
 
 namespace AutoPartsWarehouse.ViewModels;
 
+/// <summary>Форма інвентаризаційного коригування; Delta може бути від’ємною.</summary>
 public class StockAdjustmentInput
 {
     public int AutoPartId { get; set; }

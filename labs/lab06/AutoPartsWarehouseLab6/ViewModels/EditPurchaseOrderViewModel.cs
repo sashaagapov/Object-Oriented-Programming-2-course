@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc.Rendering;
 
 namespace AutoPartsWarehouse.ViewModels;
 
+/// <summary>Форма редагування наявного замовлення.</summary>
 public class EditPurchaseOrderViewModel
 {
     public int Id { get; set; }

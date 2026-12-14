@@ -36,7 +36,12 @@
 
 <template id="item-template">
     <div class="row g-2 mb-2">
-        <div class="col-md-8"><select name="Items[__index__].AutoPartId" class="form-select"><option value="">Виберіть запчастину</option>@foreach (var part in Model.AutoParts) { <option value="@part.Value">@part.Text</option> }</select></div>
+        <div class="col-md-8"><select name="Items[__index__].AutoPartId" class="form-select"><option value="">Виберіть запчастину</option>
+            @foreach (var part in Model.AutoParts)
+            {
+                <option value="@part.Value">@part.Text</option>
+            }
+        </select></div>
         <div class="col-md-4"><input name="Items[__index__].Quantity" type="number" min="1" placeholder="Кількість" class="form-control" /></div>
         <div class="col-12"><button type="button" class="remove-item btn btn-sm btn-outline-danger">Вилучити позицію</button></div>
     </div>

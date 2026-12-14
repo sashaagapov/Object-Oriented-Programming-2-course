@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authorization;
 using System.Security.Claims;
 namespace AutoPartsWarehouse.Controllers;
 
+/// <summary>Каталог запчастин і складські операції: видача, повернення, коригування залишку.</summary>
 [Authorize(Roles = WarehouseRoles.Staff)]
 public class AutoPartsController : Controller
 {
@@ -16,6 +17,8 @@ public class AutoPartsController : Controller
     {
         _context = context;
     }
+
+    /// <summary>Список запчастин із пошуком за назвою чи виробником і фільтром критичного залишку.</summary>
     public async Task<IActionResult> Index(string? query, bool criticalOnly = false)
     {
         var autoParts = _context.AutoParts.AsQueryable();
@@ -38,12 +41,16 @@ public class AutoPartsController : Controller
         ViewBag.CriticalOnly = criticalOnly;
         return View(await autoParts.OrderBy(part => part.Name).ToListAsync());
     }
+
+    /// <summary>Форма нової запчастини (менеджер).</summary>
     [HttpGet]
     [Authorize(Roles = WarehouseRoles.Manager)]
     public IActionResult Create()
     {
         return View();
     }
+
+    /// <summary>Додає запчастину; пара «назва + виробник» унікальна (перевірка в коді та обмеження в БД).</summary>
     [HttpPost]
     [Authorize(Roles = WarehouseRoles.Manager)]
     [ValidateAntiForgeryToken]
@@ -67,6 +74,8 @@ public class AutoPartsController : Controller
         {
             await _context.SaveChangesAsync();
         }
+
+        // Друга лінія захисту: унікальний індекс БД спрацює, якщо дубль з’явився між перевіркою й збереженням.
         catch (DbUpdateException exception) when (IsUniqueConstraintViolation(exception))
         {
             ModelState.AddModelError(string.Empty,
@@ -76,6 +85,8 @@ public class AutoPartsController : Controller
 
         return RedirectToAction(nameof(Index));
     }
+
+    /// <summary>Форма редагування запчастини.</summary>
     [HttpGet]
     [Authorize(Roles = WarehouseRoles.Manager)]
     public async Task<IActionResult> Edit(int id)
@@ -89,6 +100,8 @@ public class AutoPartsController : Controller
 
         return View(autoPart);
     }
+
+    /// <summary>Оновлює назву, виробника й мінімальний залишок; кількість змінюють лише складські операції.</summary>
     [HttpPost]
     [Authorize(Roles = WarehouseRoles.Manager)]
     [ValidateAntiForgeryToken]
@@ -118,6 +131,7 @@ public class AutoPartsController : Controller
             return NotFound();
         }
 
+        // Кількість на складі тут не чіпаємо.
         existingPart.Name = autoPart.Name;
         existingPart.Manufacturer = autoPart.Manufacturer;
         existingPart.MinimumStock = autoPart.MinimumStock;
@@ -125,6 +139,8 @@ public class AutoPartsController : Controller
         {
             await _context.SaveChangesAsync();
         }
+
+        // Те саме для редагування: дубль, що пройшов перевірку, зупиняє унікальний індекс.
         catch (DbUpdateException exception) when (IsUniqueConstraintViolation(exception))
         {
             ModelState.AddModelError(string.Empty,
@@ -135,8 +151,10 @@ public class AutoPartsController : Controller
         return RedirectToAction(nameof(Index));
     }
 
+    /// <summary>Чи вже є запчастина з такою назвою й виробником (без урахування регістру й пробілів).</summary>
     private async Task<bool> PartAlreadyExists(string name, string manufacturer, int? excludedId = null)
     {
+        // Порівнюємо в пам’яті, щоб ігнорувати регістр і пробіли незалежно від налаштувань бази.
         var existingParts = await _context.AutoParts
             .Where(part => !excludedId.HasValue || part.Id != excludedId.Value)
             .Select(part => new { part.Name, part.Manufacturer })
@@ -147,16 +165,20 @@ public class AutoPartsController : Controller
             string.Equals(part.Manufacturer.Trim(), manufacturer, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>Обрізає пробіли на початку й у кінці назви та виробника.</summary>
     private static void NormalizeNameAndManufacturer(AutoPart autoPart)
     {
         autoPart.Name = (autoPart.Name ?? string.Empty).Trim();
         autoPart.Manufacturer = (autoPart.Manufacturer ?? string.Empty).Trim();
     }
 
+    /// <summary>Чи помилка збереження — порушення обмеження SQLite (код 19), тут — унікального індексу.</summary>
     private static bool IsUniqueConstraintViolation(DbUpdateException exception)
     {
         return exception.InnerException is SqliteException { SqliteErrorCode: 19 };
     }
+
+    /// <summary>Сторінка підтвердження видалення запчастини.</summary>
     [HttpGet]
     [Authorize(Roles = WarehouseRoles.Manager)]
     public async Task<IActionResult> Delete(int id)
@@ -171,6 +193,8 @@ public class AutoPartsController : Controller
 
         return View(autoPart);
     }
+
+    /// <summary>Видаляє запчастину, якщо немає історії видач, коригувань чи замовлень.</summary>
     [HttpPost]
     [Authorize(Roles = WarehouseRoles.Manager)]
     [ValidateAntiForgeryToken]
@@ -183,6 +207,7 @@ public class AutoPartsController : Controller
             return NotFound();
         }
 
+        // Запчастину з історією не видаляємо: вона потрібна для звітів і аудиту.
         if (await _context.PartIssues.AnyAsync(issue => issue.AutoPartId == id) ||
             await _context.StockAdjustments.AnyAsync(adjustment => adjustment.AutoPartId == id) ||
             await _context.PurchaseOrderItems.AnyAsync(item => item.AutoPartId == id))
@@ -198,6 +223,8 @@ public class AutoPartsController : Controller
 
         return RedirectToAction(nameof(Index));
     }
+
+    /// <summary>Картка запчастини: сумісні моделі авто, видачі та коригування.</summary>
     public async Task<IActionResult> Details(int id)
     {
         var autoPart = await _context.AutoParts
@@ -211,18 +238,23 @@ public class AutoPartsController : Controller
             return NotFound();
         }
 
+        // Імена користувачів, щоб показати, хто виконав операцію.
         ViewBag.UserNames = await _context.Users.ToDictionaryAsync(user => user.Id, user => user.DisplayName);
         return View(autoPart);
     }
+
+    /// <summary>Журнал видач, найновіші першими.</summary>
     [Authorize(Roles = WarehouseRoles.Staff)]
     public async Task<IActionResult> Issues()
     {
         var issues = await _context.PartIssues.Include(issue => issue.AutoPart)
             .OrderByDescending(issue => issue.CreatedAt).ThenByDescending(issue => issue.Id).ToListAsync();
+        // Імена користувачів для колонок «хто виконав».
         ViewBag.UserNames = await _context.Users.ToDictionaryAsync(user => user.Id, user => user.DisplayName);
         return View(issues);
     }
 
+    /// <summary>Форма оформлення видачі (комірник).</summary>
     [HttpGet]
     [Authorize(Roles = WarehouseRoles.WarehouseWorker)]
     public async Task<IActionResult> Issue(int id)
@@ -232,6 +264,7 @@ public class AutoPartsController : Controller
         return View(new IssuePartViewModel { AutoPartId = id, PartName = part.Name, QuantityInStock = part.QuantityInStock, Quantity = 1 });
     }
 
+    /// <summary>Оформлює майбутню видачу зі статусом «Очікує»; залишок ще не змінюється.</summary>
     [HttpPost]
     [Authorize(Roles = WarehouseRoles.WarehouseWorker)]
     [ValidateAntiForgeryToken]
@@ -246,8 +279,11 @@ public class AutoPartsController : Controller
             model.QuantityInStock = part.QuantityInStock;
             return View(model);
         }
+
+        // Ідентифікатор поточного користувача потрібен для журналу «хто виконав».
         var actor = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (actor == null) return Forbid();
+        // Створюємо лише документ видачі; залишок зменшиться після підтвердження оплати й фактичної видачі.
         _context.PartIssues.Add(new PartIssue
         {
             AutoPartId = part.Id,
@@ -261,6 +297,7 @@ public class AutoPartsController : Controller
         return RedirectToAction(nameof(Issues));
     }
 
+    /// <summary>Менеджер підтверджує оплату очікуваної видачі (лише один раз).</summary>
     [HttpPost]
     [Authorize(Roles = WarehouseRoles.Manager)]
     [ValidateAntiForgeryToken]
@@ -285,11 +322,13 @@ public class AutoPartsController : Controller
         return RedirectToAction(nameof(Issues));
     }
 
+    /// <summary>Комірник фактично видає запчастину: потрібні підтверджена оплата й достатній залишок, залишок зменшується.</summary>
     [HttpPost]
     [Authorize(Roles = WarehouseRoles.WarehouseWorker)]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> CompleteIssue(int id)
     {
+        // Транзакція: статус видачі й залишок змінюються разом або не змінюються взагалі.
         await using var transaction = await _context.Database.BeginTransactionAsync();
         var issue = await _context.PartIssues.Include(item => item.AutoPart).FirstOrDefaultAsync(item => item.Id == id);
         if (issue == null) return NotFound();
@@ -298,6 +337,8 @@ public class AutoPartsController : Controller
             TempData["Error"] = "Видати можна тільки очікуваний документ із підтвердженою оплатою.";
             return RedirectToAction(nameof(Issues));
         }
+
+        // Залишок не повинен піти в мінус.
         if (issue.Quantity <= 0 || issue.Quantity > issue.AutoPart.QuantityInStock)
         {
             TempData["Error"] = "Недостатній залишок для фактичної видачі.";
@@ -315,6 +356,7 @@ public class AutoPartsController : Controller
         return RedirectToAction(nameof(Issues));
     }
 
+    /// <summary>Анулює очікувану видачу з обов’язковою причиною; залишок не змінюється.</summary>
     [HttpPost]
     [Authorize(Roles = WarehouseRoles.WarehouseWorker)]
     [ValidateAntiForgeryToken]
@@ -346,6 +388,7 @@ public class AutoPartsController : Controller
         return RedirectToAction(nameof(Issues));
     }
 
+    /// <summary>Оформлює повернення виданої запчастини: залишок збільшується, причина обов’язкова.</summary>
     [HttpPost]
     [Authorize(Roles = WarehouseRoles.WarehouseWorker)]
     [ValidateAntiForgeryToken]
@@ -357,6 +400,8 @@ public class AutoPartsController : Controller
             TempData["Error"] = "Вкажіть причину повернення (до 500 символів).";
             return RedirectToAction(nameof(Issues));
         }
+
+        // Транзакція: повернення й залишок зберігаються разом.
         await using var transaction = await _context.Database.BeginTransactionAsync();
         var issue = await _context.PartIssues.Include(item => item.AutoPart).FirstOrDefaultAsync(item => item.Id == id);
         if (issue == null) return NotFound();
@@ -365,6 +410,8 @@ public class AutoPartsController : Controller
             TempData["Error"] = "Повернути можна лише фактично видану запчастину.";
             return RedirectToAction(nameof(Issues));
         }
+
+        // Додаємо в long, щоб помітити переповнення int ще до зміни залишку.
         if ((long)issue.AutoPart.QuantityInStock + issue.Quantity > int.MaxValue)
         {
             TempData["Error"] = "Повернення перевищить допустимий залишок.";
@@ -383,6 +430,7 @@ public class AutoPartsController : Controller
         return RedirectToAction(nameof(Issues));
     }
 
+    /// <summary>Форма інвентаризаційного коригування (комірник).</summary>
     [HttpGet]
     [Authorize(Roles = WarehouseRoles.WarehouseWorker)]
     public async Task<IActionResult> AdjustStock(int id)
@@ -392,17 +440,20 @@ public class AutoPartsController : Controller
         return View(new StockAdjustmentInput { AutoPartId = id, PartName = part.Name, QuantityInStock = part.QuantityInStock });
     }
 
+    /// <summary>Змінює залишок на Delta й записує коригування з причиною в журнал.</summary>
     [HttpPost]
     [Authorize(Roles = WarehouseRoles.WarehouseWorker)]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> AdjustStock(StockAdjustmentInput model)
     {
+        // Транзакція: коригування й залишок зберігаються разом.
         await using var transaction = await _context.Database.BeginTransactionAsync();
         var part = await _context.AutoParts.FindAsync(model.AutoPartId);
         if (part == null) return NotFound();
         model.Reason = (model.Reason ?? string.Empty).Trim();
         if (model.Delta == 0) ModelState.AddModelError(nameof(model.Delta), "Зміна кількості не може бути нульовою.");
         if (model.Reason.Length == 0 || model.Reason.Length > 500) ModelState.AddModelError(nameof(model.Reason), "Вкажіть причину до 500 символів.");
+        // Нову кількість рахуємо в long, щоб виявити від’ємний залишок і вихід за межі int.
         var after = (long)part.QuantityInStock + model.Delta;
         if (after < 0 || after > int.MaxValue) ModelState.AddModelError(nameof(model.Delta), "Результат має бути від 0 до максимальної кількості.");
         if (!ModelState.IsValid)
@@ -413,6 +464,7 @@ public class AutoPartsController : Controller
         }
         var actor = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (actor == null) return Forbid();
+        // Журнал коригувань: залишок до й після, причина, виконавець і час.
         _context.StockAdjustments.Add(new StockAdjustment
         {
             AutoPartId = part.Id,

@@ -2,8 +2,10 @@ using Microsoft.AspNetCore.Identity;
 
 namespace AutoPartsWarehouse.Models;
 
+/// <summary>Початкове заповнення Identity: створює ролі та (лише в розробці) тестових користувачів.</summary>
 public static class IdentitySeed
 {
+    /// <summary>Створює відсутні ролі; у режимі розробки додає користувачів із паролями з конфігурації.</summary>
     public static async Task InitializeAsync(IServiceProvider services, IWebHostEnvironment environment, IConfiguration configuration)
     {
         using var scope = services.CreateScope();
@@ -17,6 +19,7 @@ public static class IdentitySeed
             }
         }
 
+        // Тестові облікові записи створюємо лише в розробці; паролі беремо з конфігурації, а не з коду.
         if (!environment.IsDevelopment()) return;
 
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
@@ -28,8 +31,10 @@ public static class IdentitySeed
         })
         {
             var password = configuration[variable];
+            // Без заданого пароля користувача не створюємо.
             if (string.IsNullOrEmpty(password)) continue;
             var user = await users.FindByEmailAsync(email);
+            // Наявного користувача не чіпаємо.
             if (user != null) continue;
             user = new ApplicationUser { UserName = email, Email = email, EmailConfirmed = true, DisplayName = displayName };
             var created = await users.CreateAsync(user, password);

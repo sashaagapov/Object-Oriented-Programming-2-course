@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authorization;
 
 namespace AutoPartsWarehouse.Controllers;
 
+/// <summary>Моделі автомобілів і їхня сумісність із запчастинами.</summary>
 [Authorize(Roles = WarehouseRoles.Staff)]
 public class VehicleModelsController : Controller
 {
@@ -14,6 +15,7 @@ public class VehicleModelsController : Controller
 
     public VehicleModelsController(WarehouseContext context) => _context = context;
 
+    /// <summary>Список моделей із сумісними запчастинами.</summary>
     public async Task<IActionResult> Index()
     {
         var models = await _context.VehicleModels
@@ -25,6 +27,7 @@ public class VehicleModelsController : Controller
         return View(models);
     }
 
+    /// <summary>Форма нової моделі (менеджер).</summary>
     [HttpGet]
     [Authorize(Roles = WarehouseRoles.Manager)]
     public async Task<IActionResult> Create()
@@ -34,6 +37,7 @@ public class VehicleModelsController : Controller
         return View(model);
     }
 
+    /// <summary>Створює модель і прив’язує вибрані запчастини.</summary>
     [HttpPost]
     [Authorize(Roles = WarehouseRoles.Manager)]
     [ValidateAntiForgeryToken]
@@ -47,6 +51,7 @@ public class VehicleModelsController : Controller
             return View(model);
         }
 
+        // Беремо з бази лише справжні Id (повтори прибирає Distinct), щоб не прив’язати неіснуючі запчастини.
         var autoParts = await _context.AutoParts
             .Where(part => model.SelectedAutoPartIds.Distinct().Contains(part.Id))
             .ToListAsync();
@@ -63,6 +68,7 @@ public class VehicleModelsController : Controller
         return RedirectToAction(nameof(Index));
     }
 
+    /// <summary>Форма редагування з уже вибраними запчастинами.</summary>
     [HttpGet]
     [Authorize(Roles = WarehouseRoles.Manager)]
     public async Task<IActionResult> Edit(int id)
@@ -87,6 +93,7 @@ public class VehicleModelsController : Controller
         return View(model);
     }
 
+    /// <summary>Оновлює модель і повністю замінює набір сумісних запчастин.</summary>
     [HttpPost]
     [Authorize(Roles = WarehouseRoles.Manager)]
     [ValidateAntiForgeryToken]
@@ -119,6 +126,7 @@ public class VehicleModelsController : Controller
         vehicleModel.Brand = model.Brand;
         vehicleModel.ModelName = model.ModelName;
         vehicleModel.ProductionYear = model.ProductionYear;
+        // Очищуємо й додаємо заново: EF сам видалить зайві записи зв’язку й додасть нові.
         vehicleModel.AutoParts.Clear();
         foreach (var autoPart in autoParts)
         {
@@ -130,6 +138,7 @@ public class VehicleModelsController : Controller
         return RedirectToAction(nameof(Index));
     }
 
+    /// <summary>Сторінка підтвердження видалення моделі.</summary>
     [HttpGet]
     [Authorize(Roles = WarehouseRoles.Manager)]
     public async Task<IActionResult> Delete(int id)
@@ -140,6 +149,7 @@ public class VehicleModelsController : Controller
         return vehicleModel == null ? NotFound() : View(vehicleModel);
     }
 
+    /// <summary>Видаляє модель; самі запчастини лишаються, зникають лише записи зв’язку.</summary>
     [HttpPost, ActionName("Delete")]
     [Authorize(Roles = WarehouseRoles.Manager)]
     [ValidateAntiForgeryToken]
@@ -157,6 +167,7 @@ public class VehicleModelsController : Controller
         return RedirectToAction(nameof(Index));
     }
 
+    /// <summary>Заповнює список запчастин для вибору й позначає вибрані.</summary>
     private async Task FillAutoParts(VehicleModelViewModel model)
     {
         model.AutoParts = new SelectList(
@@ -164,6 +175,7 @@ public class VehicleModelsController : Controller
             "Id", "Name", model.SelectedAutoPartIds);
     }
 
+    /// <summary>Забороняє дубль моделі з тією самою маркою, назвою й роком випуску.</summary>
     private async Task ValidateUniqueModel(VehicleModelViewModel model, int? excludedId = null)
     {
         if (await _context.VehicleModels.AnyAsync(vehicle =>
@@ -174,6 +186,7 @@ public class VehicleModelsController : Controller
         }
     }
 
+    /// <summary>Обрізає пробіли й гарантує непорожній список запчастин.</summary>
     private static void Normalize(VehicleModelViewModel model)
     {
         model.Brand = (model.Brand ?? string.Empty).Trim();

@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace AutoPartsWarehouse.Models;
 
+/// <summary>Позиція замовлення: запчастина й кількість (щонайменше 1).</summary>
 public class PurchaseOrderItem
 {
     public int Id { get; set; }

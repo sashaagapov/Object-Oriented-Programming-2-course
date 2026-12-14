@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc.Rendering;
 
 namespace AutoPartsWarehouse.ViewModels;
 
+/// <summary>Форма моделі автомобіля з вибором сумісних запчастин.</summary>
 public class VehicleModelViewModel
 {
     public int Id { get; set; }

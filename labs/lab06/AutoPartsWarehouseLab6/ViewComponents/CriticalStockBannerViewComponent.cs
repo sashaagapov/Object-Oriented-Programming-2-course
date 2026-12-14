@@ -19,6 +19,7 @@ public class CriticalStockBannerViewComponent : ViewComponent
         _context = context;
     }
 
+    /// <summary>Рахує запчастини з критичним залишком (зокрема нульовим) і передає число в подання.</summary>
     public async Task<IViewComponentResult> InvokeAsync()
     {
         var criticalCount = await _context.AutoParts

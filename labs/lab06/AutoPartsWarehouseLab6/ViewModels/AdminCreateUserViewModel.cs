@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace AutoPartsWarehouse.ViewModels;
 
+/// <summary>Форма створення користувача адміністратором.</summary>
 public class AdminCreateUserViewModel
 {
     [Required, StringLength(100)]

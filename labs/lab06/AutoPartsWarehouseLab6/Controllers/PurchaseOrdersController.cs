@@ -8,6 +8,7 @@ using System.Security.Claims;
 
 namespace AutoPartsWarehouse.Controllers;
 
+/// <summary>Замовлення постачальникам: перегляд (персонал), створення й редагування (менеджер), отримання (комірник).</summary>
 [Authorize(Roles = WarehouseRoles.Staff)]
 public class PurchaseOrdersController : Controller
 {
@@ -18,6 +19,7 @@ public class PurchaseOrdersController : Controller
         _context = context;
     }
 
+    /// <summary>Список замовлень, найновіші першими.</summary>
     public async Task<IActionResult> Index()
     {
         var orders = await _context.PurchaseOrders
@@ -29,6 +31,7 @@ public class PurchaseOrdersController : Controller
         return View(orders);
     }
 
+    /// <summary>Деталі замовлення з постачальником і запчастинами.</summary>
     public async Task<IActionResult> Details(int id)
     {
         var order = await _context.PurchaseOrders
@@ -45,6 +48,7 @@ public class PurchaseOrdersController : Controller
         return View(order);
     }
 
+    /// <summary>Порожня форма замовлення з двома рядками позицій.</summary>
     [HttpGet]
     [Authorize(Roles = WarehouseRoles.Manager)]
     public async Task<IActionResult> Create()
@@ -60,6 +64,7 @@ public class PurchaseOrdersController : Controller
         return View(model);
     }
 
+    /// <summary>Створює замовлення; порожні рядки позицій ігноруються, решту перевіряємо.</summary>
     [HttpPost]
     [Authorize(Roles = WarehouseRoles.Manager)]
     [ValidateAntiForgeryToken]
@@ -70,6 +75,7 @@ public class PurchaseOrdersController : Controller
             ModelState.AddModelError(nameof(model.SupplierId), "Виберіть наявного постачальника.");
         }
 
+        // Заповненими вважаємо рядки із запчастиною або кількістю; повністю порожні пропускаємо.
         var filledItems = model.Items
             .Select((item, index) => new { item, index })
             .Where(row => row.item.AutoPartId.HasValue || row.item.Quantity.HasValue)
@@ -80,6 +86,7 @@ public class PurchaseOrdersController : Controller
             ModelState.AddModelError(nameof(model.Items), "Додайте хоча б одну запчастину.");
         }
 
+        // Одним запитом дізнаємося, які з вибраних запчастин справді існують.
         var partIds = filledItems
             .Where(row => row.item.AutoPartId.HasValue)
             .Select(row => row.item.AutoPartId!.Value)
@@ -124,6 +131,7 @@ public class PurchaseOrdersController : Controller
         return RedirectToAction(nameof(Details), new { id = order.Id });
     }
 
+    /// <summary>Форма редагування замовлення; отримане чи анульоване редагувати не можна.</summary>
     [HttpGet]
     [Authorize(Roles = WarehouseRoles.Manager)]
     public async Task<IActionResult> Edit(int id)
@@ -156,6 +164,7 @@ public class PurchaseOrdersController : Controller
         return View(model);
     }
 
+    /// <summary>Замінює постачальника й позиції замовлення, яке ще не отримане й не анульоване.</summary>
     [HttpPost]
     [Authorize(Roles = WarehouseRoles.Manager)]
     [ValidateAntiForgeryToken]
@@ -189,6 +198,7 @@ public class PurchaseOrdersController : Controller
         }
 
         order.SupplierId = model.SupplierId;
+        // Старі позиції видаляємо, а нові створюємо з перевірених даних форми.
         _context.PurchaseOrderItems.RemoveRange(order.Items);
         order.Items = validItems.Select(item => new PurchaseOrderItem
         {
@@ -201,6 +211,7 @@ public class PurchaseOrdersController : Controller
         return RedirectToAction(nameof(Details), new { id });
     }
 
+    /// <summary>Сторінка підтвердження анулювання замовлення.</summary>
     [HttpGet]
     [Authorize(Roles = WarehouseRoles.Manager)]
     public async Task<IActionResult> Delete(int id)
@@ -224,6 +235,7 @@ public class PurchaseOrdersController : Controller
         return View(order);
     }
 
+    /// <summary>Анулює замовлення з обов’язковою причиною; запис зберігається в історії.</summary>
     [HttpPost, ActionName("Delete")]
     [Authorize(Roles = WarehouseRoles.Manager)]
     [ValidateAntiForgeryToken]
@@ -253,6 +265,7 @@ public class PurchaseOrdersController : Controller
         }
         var actor = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (actor == null) return Forbid();
+        // Фізично не видаляємо: статус, час, виконавець і причина залишаються в історії.
         order.Status = PurchaseOrderStatus.Cancelled;
         order.CancelledAt = DateTime.UtcNow;
         order.CancelledByUserId = actor;
@@ -263,6 +276,7 @@ public class PurchaseOrdersController : Controller
         return RedirectToAction(nameof(Index));
     }
 
+    /// <summary>Комірник отримує замовлення: збільшує залишки запчастин і ставить статус «Отримано».</summary>
     [HttpPost]
     [Authorize(Roles = WarehouseRoles.WarehouseWorker)]
     [ValidateAntiForgeryToken]
@@ -285,10 +299,12 @@ public class PurchaseOrdersController : Controller
             return RedirectToAction(nameof(Details), new { id });
         }
 
+        // Підсумовуємо кількість по кожній запчастині (вона може траплятися в кількох позиціях).
         var quantities = order.Items.GroupBy(item => item.AutoPartId)
             .Select(group => new { Part = group.First().AutoPart, Quantity = group.Sum(item => (long)item.Quantity) })
             .ToList();
 
+        // Не приймаємо порожнє замовлення й не допускаємо переповнення залишку.
         if (order.Items.Count == 0 || order.Items.Any(item => item.Quantity <= 0) ||
             quantities.Any(row => row.Part.QuantityInStock + row.Quantity > int.MaxValue))
         {
@@ -308,6 +324,7 @@ public class PurchaseOrdersController : Controller
         return RedirectToAction(nameof(Details), new { id });
     }
 
+    /// <summary>Заповнює списки постачальників і запчастин для форми створення.</summary>
     private async Task FillChoices(CreatePurchaseOrderViewModel model)
     {
         model.Suppliers = new SelectList(
@@ -318,6 +335,7 @@ public class PurchaseOrdersController : Controller
             "Id", "Name");
     }
 
+    /// <summary>Те саме для форми редагування, з позначеним поточним постачальником.</summary>
     private async Task FillChoices(EditPurchaseOrderViewModel model)
     {
         model.Suppliers = new SelectList(
@@ -328,6 +346,7 @@ public class PurchaseOrdersController : Controller
             "Id", "Name");
     }
 
+    /// <summary>Перевіряє постачальника й позиції, додає помилки в ModelState і повертає заповнені позиції.</summary>
     private async Task<List<PurchaseOrderItemInput>> ValidateOrder(int supplierId, List<PurchaseOrderItemInput> items)
     {
         if (!await _context.Suppliers.AnyAsync(supplier => supplier.Id == supplierId))

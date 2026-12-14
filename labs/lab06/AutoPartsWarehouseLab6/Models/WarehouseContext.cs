@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 
 namespace AutoPartsWarehouse.Models;
 
+/// <summary>Контекст EF Core: таблиці складу разом із таблицями Identity (користувачі й ролі).</summary>
 public class WarehouseContext : IdentityDbContext<ApplicationUser>
 {
     public WarehouseContext(DbContextOptions<WarehouseContext> options)
@@ -21,6 +22,7 @@ public class WarehouseContext : IdentityDbContext<ApplicationUser>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        // Пара «назва + виробник» унікальна: та сама запчастина не може дублюватися.
         modelBuilder.Entity<AutoPart>()
             .HasIndex(part => new { part.Name, part.Manufacturer })
             .IsUnique();

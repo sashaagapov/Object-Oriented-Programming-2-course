@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 
 namespace AutoPartsWarehouse.Controllers;
 
+/// <summary>Довідник постачальників (лише менеджер).</summary>
 [Authorize(Roles = WarehouseRoles.Manager)]
 public class SuppliersController : Controller
 {
@@ -15,17 +16,20 @@ public class SuppliersController : Controller
         _context = context;
     }
 
+    /// <summary>Список постачальників за назвою.</summary>
     public async Task<IActionResult> Index()
     {
         return View(await _context.Suppliers.OrderBy(supplier => supplier.Name).ToListAsync());
     }
 
+    /// <summary>Форма нового постачальника.</summary>
     [HttpGet]
     public IActionResult Create()
     {
         return View();
     }
 
+    /// <summary>Зберігає постачальника; Bind обмежує поля, які приймаються з форми.</summary>
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Create([Bind("Name,Phone")] Supplier supplier)
@@ -40,6 +44,7 @@ public class SuppliersController : Controller
         return RedirectToAction(nameof(Index));
     }
 
+    /// <summary>Форма редагування постачальника.</summary>
     [HttpGet]
     public async Task<IActionResult> Edit(int id)
     {
@@ -47,6 +52,7 @@ public class SuppliersController : Controller
         return supplier == null ? NotFound() : View(supplier);
     }
 
+    /// <summary>Оновлює назву й телефон, обрізаючи зайві пробіли.</summary>
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Edit(int id, [Bind("Id,Name,Phone")] Supplier supplier)
@@ -74,6 +80,7 @@ public class SuppliersController : Controller
         return RedirectToAction(nameof(Index));
     }
 
+    /// <summary>Сторінка підтвердження видалення.</summary>
     [HttpGet]
     public async Task<IActionResult> Delete(int id)
     {
@@ -81,6 +88,7 @@ public class SuppliersController : Controller
         return supplier == null ? NotFound() : View(supplier);
     }
 
+    /// <summary>Видаляє постачальника, якщо з ним не пов’язано жодного замовлення.</summary>
     [HttpPost, ActionName("Delete")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> DeleteConfirmed(int id)
@@ -91,6 +99,7 @@ public class SuppliersController : Controller
             return NotFound();
         }
 
+        // Захист історії: постачальника із замовленнями видаляти не можна (каскад заборонено і в схемі БД).
         if (await _context.PurchaseOrders.AnyAsync(order => order.SupplierId == id))
         {
             ModelState.AddModelError(string.Empty,

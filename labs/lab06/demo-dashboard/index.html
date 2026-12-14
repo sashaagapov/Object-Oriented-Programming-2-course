@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab 6 Performance Dashboard</title>
+<style>
+  :root {
+    --bg: #0f1218; --card: #161b24; --line: #252c38; --text: #e7eaf0; --muted: #8d97a7;
+    --accent: #5b9cf5; --good: #4cc38a; --warn: #e5a54b; --bad: #e5645f;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(--font); }
+  main { max-width: 900px; margin: 0 auto; padding: 24px 20px 60px; }
+  .top { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+  .top > div { flex: 1 1 320px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 0 0 10px; }
+  section { margin-top: 32px; }
+  .muted, .note { color: var(--muted); font-size: 14px; }
+  .note { margin: 10px 0 0; }
+  button { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 7px 14px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--muted); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.on { background: var(--accent); border-color: var(--accent); color: #0b1220; font-weight: 600; }
+  button.run { background: var(--good); border-color: var(--good); color: #08140e; font-weight: 600; padding: 10px 18px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .kpis { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); margin-top: 16px; }
+  .kpi b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .kpi span { color: var(--muted); font-size: 13px; }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }
+  .banner { margin-top: 16px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); font-size: 14px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; justify-content: space-between; }
+  .banner.live { border-color: var(--good); }
+  .runbox { margin-top: 16px; }
+  .runhead { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-weight: 600; }
+  .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--good); border-radius: 50%; animation: spin .8s linear infinite; margin-right: 8px; vertical-align: -1px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  pre { margin: 10px 0 0; max-height: 200px; overflow: auto; background: #0b0e13; border-radius: 8px; padding: 10px; font: 12px/1.5 var(--mono); color: var(--muted); white-space: pre-wrap; word-break: break-word; }
+  .runbox details { margin-top: 8px; }
+  .runbox summary { color: var(--muted); cursor: pointer; }
+  .row { display: grid; grid-template-columns: 190px 1fr 70px 100px; gap: 12px; align-items: center; padding: 6px 0; }
+  .row.head { color: var(--muted); font-size: 12px; padding-bottom: 2px; }
+  .track { height: 20px; background: #1c2230; border-radius: 6px; }
+  .fill { height: 100%; border-radius: 6px; min-width: 3px; transition: width .4s ease; }
+  .val { text-align: right; font-family: var(--mono); font-size: 14px; font-variant-numeric: tabular-nums; }
+  .good { color: var(--good); } .bad { color: var(--bad); }
+  svg { width: 100%; height: auto; display: block; }
+  svg text { fill: var(--muted); font: 11px var(--mono); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 12px; }
+  .table-scroll { overflow-x: auto; }
+  .summary-table { min-width: 620px; margin-top: 0; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; font-size: 13px; }
+  .n { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 14px; }
+  .flow span.s { background: #1c2230; border-radius: 8px; padding: 6px 10px; }
+  .flow span.a { color: var(--muted); }
+  code { font-family: var(--mono); background: #1c2230; padding: 1px 6px; border-radius: 4px; font-size: 13px; overflow-wrap: anywhere; }
+  @media (max-width: 640px) { .row { grid-template-columns: 1fr 70px 60px; } .row .track { grid-column: 1 / -1; order: 3; } .row.head { display: none; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <div>
+      <h1>Паралельна обробка даних</h1>
+      <div class="muted">Лабораторна 6. Запит: запчастини, у яких <code>QuantityInStock &lt;= MinimumStock</code>, виконано п'ятьма способами.</div>
+    </div>
+    <button id="run" class="run">▶ Запустити benchmark</button>
+  </div>
+
+  <div id="runbox"></div>
+  <div id="app"></div>
+</main>
+
+<script>
+const NAMES = {
+  'Sequential (1 запит)': { label: 'Sequential · 1 запит', color: '#6e7a8c' },
+  'Sequential (4 діапазони)': { label: 'Sequential · 4 діапазони', color: '#6e7a8c' },
+  'Manual Threads': { label: 'Manual Threads', color: '#5b9cf5' },
+  'TPL': { label: 'TPL', color: '#4cc2b0' },
+  'Multi-core / PLINQ': { label: 'PLINQ (DOP = 4)', color: '#b794f4' },
+};
+const REQUIRED = ['Strategy', 'DatasetLabel', 'RowCount', 'LowStockRows', 'MedianMs', 'AllTimingsMs',
+  'SpeedupVsSequentialRanges', 'SpeedupVsSingleQuery', 'ThreadsUsed', 'CorrectRepetitions'];
+
+const state = { source: 'saved', data: null, env: '', modified: null, dataset: 0, baseline: 'ranges', strategy: null, verify: null, message: null };
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const ms = (v) => v.toFixed(2);
+const int = (v) => String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const info = (n) => NAMES[n] ?? { label: n, color: '#5b9cf5' };
+
+function parseCsvLine(line) {
+  const out = []; let cur = '', q = false;
+  for (const ch of line) {
+    if (ch === '"') q = !q; else if (ch === ',' && !q) { out.push(cur); cur = ''; } else cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+
+function parseResults(text) {
+  const lines = text.split(/\r?\n/).filter((l) => l.trim());
+  const header = parseCsvLine(lines[0] ?? '');
+  const missing = REQUIRED.filter((c) => !header.includes(c));
+  if (missing.length) throw new Error('У results.csv немає колонок: ' + missing.join(', '));
+  const ix = Object.fromEntries(header.map((h, i) => [h, i]));
+  const sets = [];
+  for (const line of lines.slice(1)) {
+    const c = parseCsvLine(line);
+    let ds = sets.find((d) => d.label === c[ix.DatasetLabel]);
+    if (!ds) { ds = { label: c[ix.DatasetLabel], rowCount: +c[ix.RowCount], lowStock: +c[ix.LowStockRows], rows: [] }; sets.push(ds); }
+    const [ok, total] = c[ix.CorrectRepetitions].split('/').map(Number);
+    ds.rows.push({
+      strategy: c[ix.Strategy], median: +c[ix.MedianMs], timings: c[ix.AllTimingsMs].split(';').map(Number),
+      spRanges: +c[ix.SpeedupVsSequentialRanges], spSingle: +c[ix.SpeedupVsSingleQuery], ok, total,
+    });
+  }
+  if (!sets.length) throw new Error('results.csv порожній');
+  return sets;
+}
+
+function envLine(text) {
+  const get = (key) => text.split(/\r?\n/).map((l) => l.trim()).find((l) => l.startsWith(key))?.split(': ').slice(1).join(': ');
+  const net = get('.NET'), cpu = get('Логічних процесорів'), dop = get('Ступінь паралелізму'), reps = get('Повторів');
+  return [net && '.NET ' + net.replace(/^\.NET\s*/, ''), cpu && cpu + ' логічних ядер', dop && 'DOP ' + dop, reps && reps.split(' ')[0] + ' повторів'].filter(Boolean).join(' · ');
+}
+
+async function load(source) {
+  state.source = source;
+  state.verify = null;
+  state.message = null;
+  try {
+    const json = await (await fetch('/api/results?source=' + source, { cache: 'no-store' })).json();
+    if (!json.available) {
+      state.data = null;
+      state.message = source === 'live' ? 'Запуск ще не виконувався.' : 'Результати ще не згенеровано. Натисніть «Запустити benchmark».';
+    } else {
+      state.data = parseResults(json.csv.text);
+      state.env = json.environment ? envLine(json.environment.text) : '';
+      state.modified = json.csv.modified;
+      if (state.dataset >= state.data.length) state.dataset = 0;
+      if (!state.data[0].rows.some((r) => r.strategy === state.strategy)) state.strategy = state.data[0].rows[0].strategy;
+    }
+  } catch (e) {
+    state.data = null;
+    state.message = 'Не вдалося прочитати результати: ' + e.message + ' (відкривайте сторінку через node server.mjs).';
+  }
+  render();
+}
+
+const toggle = (items, current, attr) => `<div class="controls">${items.map(([v, l]) =>
+  `<button data-${attr}="${esc(v)}" class="${String(v) === String(current) ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>`;
+const datasetToggle = () => toggle(state.data.map((d, i) => [i, `${int(d.rowCount)} записів`]), state.dataset, 'ds');
+
+function render() {
+  const y = window.scrollY;
+  const app = $('#app');
+  if (!state.data) { app.innerHTML = `<div class="card" style="margin-top:24px">${esc(state.message ?? '')}</div>`; return; }
+  const d = state.data[state.dataset];
+  const total = state.data.reduce((s, x) => s + x.rows.reduce((t, r) => t + r.total, 0), 0);
+  const ok = state.data.reduce((s, x) => s + x.rows.reduce((t, r) => t + r.ok, 0), 0);
+
+  app.innerHTML = `
+  <div class="banner ${state.source === 'live' ? 'live' : ''}">
+    <span>${state.source === 'live'
+      ? '<b>Щойно виконаний запуск.</b> Збережений results.csv не змінено.'
+      : 'Показано збережені результати з <code>results.csv</code> · ' + esc(new Date(state.modified).toLocaleString('uk-UA'))}</span>
+    ${state.source === 'live' ? '<button id="saved">Показати збережені</button>' : '<button id="live">Показати щойно виконаний запуск</button>'}
+  </div>
+  <div class="kpis">
+    ${state.data.map((x) => `<div class="card kpi"><b>${int(x.rowCount)}</b><span>записів · знайдено критичних: ${int(x.lowStock)}</span></div>`).join('')}
+    <div class="card kpi"><b>${ok}/${total}</b><span>виміряних повторів: повний набір ID без дублікатів збігся з еталоном</span></div>
+  </div>
+  <div class="note">${esc(state.env)}</div>
+
+  <section>
+    <h2>Підсумок для обох наборів</h2>
+    <div class="card table-scroll">${summaryTable()}</div>
+    <div class="note">Час — медіана в мілісекундах. Прискорення на 100 000 = медіана чотирьох послідовних запитів за діапазонами / медіана способу. Усі числа взято з одного вибраного запуску.</div>
+  </section>
+
+  <section>
+    <h2>Результат</h2>
+    ${datasetToggle()}
+    ${toggle([['ranges', 'Прискорення відносно 4 запитів'], ['single', 'відносно 1 запиту']], state.baseline, 'base')}
+    <div class="card">
+      <div class="row head"><span>Спосіб</span><span>Медіана часу (менше — краще)</span><span class="val">мс</span><span class="val">× швидше</span></div>
+      ${rows(d)}
+    </div>
+    <div class="note">${state.baseline === 'ranges'
+      ? 'Базис — ті самі чотири SQL-запити по черзі. Це чесне порівняння паралелізму.'
+      : 'Базис — один SQL-запит до всієї таблиці. Це орієнтир: тут різниться й кількість запитів.'}</div>
+  </section>
+
+  <section>
+    <h2>Стабільність</h2>
+    <div class="muted" style="margin-bottom:10px">Усі повтори вибраного способу на вибраному наборі. Пунктир — медіана.</div>
+    ${toggle(d.rows.map((r) => [r.strategy, info(r.strategy).label]), state.strategy, 'st')}
+    <div class="card">${stability(d)}</div>
+  </section>
+
+  <section>
+    <h2>Перевірка правильності</h2>
+    <div class="muted">C# після кожного виміряного повтору звіряє повний набір ID без дублікатів із послідовним запитом. Кнопка нижче окремо перевіряє в SQLite лише кількість усіх записів і кількість критичних. Збіг кількостей доповнює перевірку C#, але сам по собі не підтверджує збіг усіх ID.</div>
+    <div style="margin-top:12px"><button id="verify">Перевірити в SQLite</button></div>
+    ${verifyTable()}
+  </section>
+
+  <section>
+    <h2>Як це працює</h2>
+    <div class="flow"><span class="s">SQLite</span><span class="a">→</span><span class="s">діапазони Id</span><span class="a">→</span><span class="s">виконання по черзі або паралельно</span><span class="a">→</span><span class="s">об'єднання Id</span></div>
+    <div class="note"><b>Manual Threads</b> — свій <code>Thread</code> на діапазон. <b>TPL</b> — <code>Parallel.ForEach</code>. <b>PLINQ (DOP = 4)</b> — <code>AsParallel()</code> із налаштованим ступенем паралелізму 4. Це не гарантія роботи рівно на чотирьох фізичних ядрах: розміщення потоків визначає ОС.</div>
+  </section>`;
+  bind();
+  window.scrollTo(0, y);
+}
+
+function summaryTable() {
+  const small = state.data.find((d) => d.rowCount === 20);
+  const large = state.data.find((d) => d.rowCount === 100000);
+  if (!small || !large) return '<div class="note">Для підсумку потрібні результати на 20 і 100 000 записів з одного запуску.</div>';
+  const baseline = large.rows.find((r) => r.strategy === 'Sequential (4 діапазони)');
+  const lines = Object.keys(NAMES).map((strategy) => {
+    const s = small.rows.find((r) => r.strategy === strategy);
+    const l = large.rows.find((r) => r.strategy === strategy);
+    const speedup = baseline && l && l.median > 0 ? `${(baseline.median / l.median).toFixed(2)}×` : '—';
+    return `<tr><th scope="row">${esc(info(strategy).label)}</th><td class="n">${s ? ms(s.median) : '—'}</td><td class="n">${l ? ms(l.median) : '—'}</td><td class="n">${speedup}</td></tr>`;
+  }).join('');
+  return `<table class="summary-table"><thead><tr><th>Алгоритм</th><th class="n">20 записів, мс</th><th class="n">100 000 записів, мс</th><th class="n">Прискорення на 100 000</th></tr></thead><tbody>${lines}</tbody></table>`;
+}
+
+function rows(d) {
+  const key = state.baseline === 'ranges' ? 'spRanges' : 'spSingle';
+  const max = Math.max(...d.rows.map((r) => r.median));
+  return d.rows.map((r) => `<div class="row"><span>${esc(info(r.strategy).label)}</span>
+    <div class="track"><div class="fill" style="width:${(r.median / max) * 100}%;background:${info(r.strategy).color}"></div></div>
+    <span class="val" title="${r.median.toFixed(3)} мс">${ms(r.median)}</span>
+    <span class="val ${r[key] >= 1.05 ? 'good' : r[key] < 0.95 ? 'bad' : ''}" title="${r[key].toFixed(3)}">${r[key].toFixed(2)}×</span></div>`).join('');
+}
+
+function stability(d) {
+  const r = d.rows.find((x) => x.strategy === state.strategy) ?? d.rows[0];
+  const W = 760, H = 220, L = 46, R = 14, T = 12, B = 26;
+  const top = Math.max(...r.timings, r.median) * 1.1;
+  const x = (i) => L + (i * (W - L - R)) / Math.max(1, r.timings.length - 1);
+  const yy = (v) => T + (1 - v / top) * (H - T - B);
+  const out = (v) => r.median > 0 && v > 3 * r.median;
+  const color = info(r.strategy).color;
+  const n = r.timings.filter(out).length;
+  return `<svg viewBox="0 0 ${W} ${H}">
+    ${[0, 0.5, 1].map((f) => `<line x1="${L}" x2="${W - R}" y1="${yy(f * top)}" y2="${yy(f * top)}" stroke="var(--line)"/><text x="${L - 6}" y="${yy(f * top) + 4}" text-anchor="end">${(f * top).toFixed(top < 10 ? 1 : 0)}</text>`).join('')}
+    <line x1="${L}" x2="${W - R}" y1="${yy(r.median)}" y2="${yy(r.median)}" stroke="var(--good)" stroke-dasharray="5 4"/>
+    <text x="${W - R}" y="${yy(r.median) - 5}" text-anchor="end" style="fill:var(--good)">медіана ${ms(r.median)} мс</text>
+    <polyline fill="none" stroke="${color}" stroke-width="1.5" points="${r.timings.map((v, i) => `${x(i)},${yy(v)}`).join(' ')}"/>
+    ${r.timings.map((v, i) => `<circle cx="${x(i)}" cy="${yy(v)}" r="5" fill="${out(v) ? 'var(--warn)' : color}"><title>Повтор ${i + 1}: ${v.toFixed(3)} мс</title></circle><text x="${x(i)}" y="${H - 8}" text-anchor="middle">${i + 1}</text>`).join('')}
+  </svg>
+  <div class="note">${n ? `Викидів (довше за 3× медіани): ${n}, позначені жовтим. Медіана до них стійка.` : 'Викидів (довше за 3× медіани) немає.'}</div>`;
+}
+
+function verifyTable() {
+  if (!state.verify) return '';
+  if (!state.verify.ok) return `<div class="note bad">${esc(state.verify.error)}</div>`;
+  const dbs = state.verify.databases;
+  const lines = state.data.map((x) => {
+    const file = x.rowCount === 20 ? 'lab6-bench-small.db' : x.rowCount === 100000 ? 'lab6-bench-large.db' : null;
+    const db = dbs.find((b) => b.file === file);
+    const match = db && db.rows === x.rowCount && db.lowStock === x.lowStock;
+    const status = !db ? 'Базу ще не згенеровано' : match ? 'Кількості збігаються' : 'Кількості не збігаються';
+    return `<tr><th scope="row">${int(x.rowCount)} записів</th><td class="n">${int(x.lowStock)}</td><td class="n">${db ? int(db.rows) : '—'}</td><td class="n">${db ? int(db.lowStock) : '—'}</td><td class="${db ? (match ? 'good' : 'bad') : 'muted'}">${status}</td></tr>`;
+  }).join('');
+  return `<div class="table-scroll"><table class="summary-table"><thead><tr><th>Набір</th><th class="n">Критичних за C#</th><th class="n">Усіх за SQLite</th><th class="n">Критичних за SQLite</th><th>Статус</th></tr></thead><tbody>${lines}</tbody></table></div>
+    <div class="note">Фактичний SQL: <code>SELECT COUNT(*) AS rows, SUM(QuantityInStock &lt;= MinimumStock) AS lowStock FROM AutoParts</code></div>`;
+}
+
+function bind() {
+  document.querySelectorAll('[data-ds]').forEach((b) => b.onclick = () => { state.dataset = +b.dataset.ds; render(); });
+  document.querySelectorAll('[data-base]').forEach((b) => b.onclick = () => { state.baseline = b.dataset.base; render(); });
+  document.querySelectorAll('[data-st]').forEach((b) => b.onclick = () => { state.strategy = b.dataset.st; render(); });
+  $('#saved')?.addEventListener('click', () => load('saved'));
+  $('#live')?.addEventListener('click', () => load('live'));
+  $('#verify').onclick = async () => {
+    state.verify = await (await fetch('/api/verify?source=' + state.source)).json();
+    render();
+  };
+}
+
+let polling = false;
+async function poll() {
+  if (polling) return;
+  polling = true;
+  const box = $('#runbox');
+  const lines = [];
+  let next = 0;
+  $('#run').disabled = true;
+  while (true) {
+    const s = await (await fetch(`/api/run/status?since=${next}`, { cache: 'no-store' })).json();
+    next = s.next ?? next;
+    lines.push(...s.lines);
+    const secs = ((s.elapsedMs ?? 0) / 1000).toFixed(1);
+    const running = s.state === 'running';
+    const output = `<pre id="log">${esc(lines.slice(-14).join('\n'))}</pre>`;
+    box.innerHTML = `<div class="card runbox"><div class="runhead"><span>${running ? '<i class="spin"></i>' : s.state === 'done' ? '<span class="good">✓</span> ' : '<span class="bad">✗</span> '}${esc(s.stage ?? '')}</span><span class="muted">${secs} с</span></div>
+      ${running ? output : `<details><summary>Показати вивід програми</summary>${output}</details>`}</div>`;
+    if (running) $('#log').scrollTop = 1e6;
+    if (!running) {
+      polling = false;
+      $('#run').disabled = false;
+      if (s.state === 'done') await load('live');
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 400));
+  }
+}
+
+$('#run').onclick = async () => {
+  const res = await fetch('/api/run', { method: 'POST', headers: { 'x-dashboard': '1' } });
+  if (res.status === 202 || res.status === 409) poll();
+  else $('#runbox').innerHTML = `<div class="card runbox bad">Не вдалося запустити: ${res.status}</div>`;
+};
+
+(async () => {
+  const s = await (await fetch('/api/run/status', { cache: 'no-store' })).json();
+  await load('saved');
+  if (s.state === 'running') poll();
+})();
+</script>
+</body>
+</html>

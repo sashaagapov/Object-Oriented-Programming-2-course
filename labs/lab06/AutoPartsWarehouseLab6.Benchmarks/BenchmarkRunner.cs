@@ -1,28 +1,45 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace AutoPartsWarehouseLab6.Benchmarks;
 
+/// <summary>Запускає способи на базі, міряє час (медіана), перевіряє правильність і виводить таблицю та CSV.</summary>
 public static class BenchmarkRunner
 {
+    // Ступінь паралелізму: на скільки діапазонів і потоків ділимо роботу.
     public const int DegreeOfParallelism = 4;
-    private const int Repetitions = 9; // odd & >=5: a resilient median even if one rep hits a GC/scheduler stall
+    // Скільки разів міряємо кожен спосіб; береться медіана.
+    private const int Repetitions = 9;
 
-    public static readonly string[] StrategyNames = { "Sequential", "Manual Threads", "TPL", "Multi-core / PLINQ" };
+    public const string SingleQuery = "Sequential (1 запит)";
+    public const string SequentialRanges = "Sequential (4 діапазони)";
+    // Порядок способів у таблиці; перші два — база для порівняння прискорення.
+    public static readonly string[] StrategyNames =
+        { SingleQuery, SequentialRanges, "Manual Threads", "TPL", "Multi-core / PLINQ" };
 
-    public sealed record StrategyOutcome(string Name, double MedianMs, List<double> AllMs, HashSet<int> ResultIds);
+    /// <summary>Результат одного способу: медіана, усі виміри, кількість Id, правильні повтори та використані потоки.</summary>
+    public sealed record StrategyOutcome(string Name, double MedianMs, List<double> AllMs, int ResultCount, int CorrectRepetitions, int ThreadsUsed);
 
-    public sealed record DatasetOutcome(string Label, int RowCount, int LowStockRows, List<StrategyOutcome> Strategies, bool AllStrategiesAgree);
-
-    private static List<int> Run(string strategy, string connectionString, int minId, int maxId) => strategy switch
+    /// <summary>Результати всіх способів на одному наборі даних.</summary>
+    public sealed record DatasetOutcome(string Label, int RowCount, int LowStockRows, List<StrategyOutcome> Strategies)
     {
-        "Sequential" => QueryService.Sequential(connectionString),
-        "Manual Threads" => QueryService.ManualThreads(connectionString, minId, maxId, DegreeOfParallelism),
-        "TPL" => QueryService.Tpl(connectionString, minId, maxId, DegreeOfParallelism),
-        "Multi-core / PLINQ" => QueryService.Plinq(connectionString, minId, maxId, DegreeOfParallelism),
+        public bool AllStrategiesAgree => Strategies.All(s => s.CorrectRepetitions == Repetitions);
+        public double MedianOf(string name) => Strategies.First(s => s.Name == name).MedianMs;
+    }
+
+    /// <summary>Виконує вибраний спосіб і повертає Id критичних запчастин.</summary>
+    public static List<int> Run(string strategy, string connectionString, ConcurrentDictionary<int, bool>? threads = null) => strategy switch
+    {
+        SingleQuery => QueryService.SequentialSingleQuery(connectionString, threads),
+        SequentialRanges => QueryService.SequentialRanges(connectionString, DegreeOfParallelism, threads),
+        "Manual Threads" => QueryService.ManualThreads(connectionString, DegreeOfParallelism, threads),
+        "TPL" => QueryService.Tpl(connectionString, DegreeOfParallelism, threads),
+        "Multi-core / PLINQ" => QueryService.Plinq(connectionString, DegreeOfParallelism, threads),
         _ => throw new ArgumentOutOfRangeException(nameof(strategy)),
     };
 
+    /// <summary>Медіана: середній елемент або середнє двох середніх.</summary>
     private static double Median(List<double> values)
     {
         var sorted = values.OrderBy(v => v).ToList();
@@ -30,105 +47,116 @@ public static class BenchmarkRunner
         return n % 2 == 1 ? sorted[n / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0;
     }
 
-    /// <summary>
-    /// Times every strategy against the database at <paramref name="dbPath"/>: one untimed warm-up
-    /// run followed by <see cref="Repetitions"/> timed repetitions per strategy, reporting the median.
-    /// Also verifies every strategy returns the identical set of AutoPart Ids.
-    /// </summary>
+    /// <summary>Результат без дублікатів і з тим самим набором Id, що й еталон.</summary>
+    public static bool IsCorrect(List<int> result, HashSet<int> reference)
+        => result.Count == reference.Count && result.ToHashSet().SetEquals(reference);
+
+    /// <summary>Вимірює всі способи: розігрів, 9 повторів, медіана, перевірка кожного повтору.</summary>
     public static DatasetOutcome RunDataset(string label, string dbPath)
     {
         var connectionString = DataGenerator.ConnectionString(dbPath);
-        var (minId, maxId, rowCount) = QueryService.GetIdRange(connectionString);
+        var rowCount = QueryService.GetIdRange(connectionString).RowCount;
+        // Еталон — результат простого одного запиту; з ним звіряється кожен повтор.
+        var reference = QueryService.SequentialSingleQuery(connectionString).ToHashSet();
 
         var outcomes = new List<StrategyOutcome>();
         foreach (var strategy in StrategyNames)
         {
-            // Warm-up (3x, not 1x): the .NET ThreadPool grows slowly under its default thread-injection
-            // throttle, so Parallel.ForEach/PLINQ can otherwise look falsely slow on their very first uses
-            // in the process. These runs also prime the OS page cache, the SQLite connection-open path and
-            // JIT-compile the LINQ query - none of this is part of the measured interval.
+            // Розігрів (JIT, кеші, пул з’єднань): ці виклики не враховуються.
             for (var warmup = 0; warmup < 3; warmup++)
-                Run(strategy, connectionString, minId, maxId);
+                Run(strategy, connectionString);
 
             var timings = new List<double>();
-            HashSet<int>? ids = null;
+            var correct = 0;
             for (var rep = 0; rep < Repetitions; rep++)
             {
-                // A clean slate before each timed repetition keeps a stop-the-world GC collection
-                // triggered by a PREVIOUS repetition's garbage from landing inside THIS measurement.
+                // Перед кожним виміром прибираємо сміття, щоб збирання пам’яті не потрапило в час.
                 GC.Collect();
                 GC.WaitForPendingFinalizers();
                 var stopwatch = Stopwatch.StartNew();
-                var result = Run(strategy, connectionString, minId, maxId);
+                var result = Run(strategy, connectionString);
                 stopwatch.Stop();
                 timings.Add(stopwatch.Elapsed.TotalMilliseconds);
-                ids ??= result.ToHashSet(); // identical dataset/query every repetition, so capture once
+                if (IsCorrect(result, reference)) correct++;
             }
 
-            outcomes.Add(new StrategyOutcome(strategy, Median(timings), timings, ids ?? new HashSet<int>()));
+            // Окремий запуск лише для підрахунку різних потоків, без впливу на виміри.
+            var threads = new ConcurrentDictionary<int, bool>();
+            Run(strategy, connectionString, threads);
+
+            outcomes.Add(new StrategyOutcome(strategy, Median(timings), timings, reference.Count, correct, threads.Count));
         }
 
-        var reference = outcomes[0].ResultIds;
-        var allAgree = outcomes.All(o => o.ResultIds.SetEquals(reference));
-        var lowStockRows = reference.Count;
-
-        return new DatasetOutcome(label, rowCount, lowStockRows, outcomes, allAgree);
+        return new DatasetOutcome(label, rowCount, reference.Count, outcomes);
     }
 
-    /// <summary>
-    /// Raises the ThreadPool's minimum worker count to the degree of parallelism up front, so the
-    /// pool's default slow thread-injection rate does not masquerade as "parallelism is slow" on the
-    /// first few Parallel.ForEach/PLINQ calls. This affects how fast the pool reaches a given size,
-    /// not how many AutoParts rows satisfy the business query.
-    /// </summary>
+    /// <summary>Піднімає мінімум потоків пулу до ступеня паралелізму.</summary>
     public static void WarmUpThreadPool()
     {
         ThreadPool.SetMinThreads(DegreeOfParallelism + 2, DegreeOfParallelism + 2);
     }
 
+    /// <summary>Рядки з параметрами середовища для консолі й файлу.</summary>
+    public static IEnumerable<string> EnvironmentLines()
+    {
+        yield return "Середовище вимірювання:";
+        yield return $"  .NET: {RuntimeInformation.FrameworkDescription}";
+        yield return $"  ОС: {RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture})";
+        yield return $"  Логічних процесорів: {Environment.ProcessorCount}";
+        yield return $"  Ступінь паралелізму (DOP): {DegreeOfParallelism}";
+        yield return $"  Повторів на стратегію: {Repetitions} (+ 3 розігрівальних виклики, не враховуються)";
+        yield return $"  Метрика: медіана. Прискорення = медіана Sequential (4 діапазони) / медіана способу.";
+    }
+
+    /// <summary>Виводить параметри середовища в консоль.</summary>
     public static void PrintEnvironment()
     {
-        Console.WriteLine("Середовище вимірювання:");
-        Console.WriteLine($"  .NET: {RuntimeInformation.FrameworkDescription}");
-        Console.WriteLine($"  ОС: {RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture})");
-        Console.WriteLine($"  Логічних процесорів: {Environment.ProcessorCount}");
-        Console.WriteLine($"  Ступінь паралелізму (DOP): {DegreeOfParallelism}");
-        Console.WriteLine($"  Повторів на стратегію: {Repetitions} (+ 3 розігрівальних виклики, не враховуються)");
+        foreach (var line in EnvironmentLines()) Console.WriteLine(line);
         Console.WriteLine();
     }
 
+    /// <summary>Прискорення відносно Sequential (4 діапазони): ті самі запити, але по черзі.</summary>
+    private static double Speedup(DatasetOutcome dataset, StrategyOutcome strategy)
+        => dataset.MedianOf(SequentialRanges) / strategy.MedianMs;
+
+    /// <summary>Виводить таблицю: медіани, прискорення, потоки, перевірку правильності та кількість знайдених.</summary>
     public static void PrintTable(DatasetOutcome small, DatasetOutcome large)
     {
-        Console.WriteLine($"{"Спосіб",-20} | {small.Label + ", мс",18} | {large.Label + ", мс",18} | Прискорення на {large.Label}");
-        Console.WriteLine(new string('-', 90));
-        var sequentialLarge = large.Strategies.First(s => s.Name == "Sequential").MedianMs;
+        Console.WriteLine($"{"Спосіб",-26} | {small.Label + ", мс",16} | {"х",7} | {large.Label + ", мс",18} | {"х",7} | Потоків");
+        Console.WriteLine(new string('-', 96));
         foreach (var name in StrategyNames)
         {
             var s = small.Strategies.First(x => x.Name == name);
             var l = large.Strategies.First(x => x.Name == name);
-            var speedup = sequentialLarge / l.MedianMs;
-            Console.WriteLine($"{name,-20} | {s.MedianMs,18:F2} | {l.MedianMs,18:F2} | {speedup,10:F2}x");
+            Console.WriteLine($"{name,-26} | {s.MedianMs,16:F2} | {Speedup(small, s),6:F2}x | {l.MedianMs,18:F2} | {Speedup(large, l),6:F2}x | {l.ThreadsUsed,7}");
         }
         Console.WriteLine();
-        Console.WriteLine($"Правильність результатів: {small.Label} -> {(small.AllStrategiesAgree ? "усі стратегії збіглися" : "РОЗБІЖНІСТЬ!")}, " +
-                           $"{large.Label} -> {(large.AllStrategiesAgree ? "усі стратегії збіглися" : "РОЗБІЖНІСТЬ!")}");
+        Console.WriteLine("х = прискорення відносно Sequential (4 діапазони): ті самі SQL-запити, але по черзі.");
+        Console.WriteLine($"Правильність результатів (кожен повтор кожного способу звірено з еталонним набором Id): " +
+                          $"{small.Label} -> {(small.AllStrategiesAgree ? "OK" : "РОЗБІЖНІСТЬ!")}, " +
+                          $"{large.Label} -> {(large.AllStrategiesAgree ? "OK" : "РОЗБІЖНІСТЬ!")}");
         Console.WriteLine($"Знайдено запчастин для поповнення: {small.Label} = {small.LowStockRows} з {small.RowCount}, " +
-                           $"{large.Label} = {large.LowStockRows} з {large.RowCount}");
+                          $"{large.Label} = {large.LowStockRows} з {large.RowCount}");
     }
 
+    /// <summary>Записує результати в CSV: медіани, усі виміри, прискорення й кількість правильних повторів.</summary>
     public static void WriteCsv(string csvPath, DatasetOutcome small, DatasetOutcome large)
     {
-        var sequentialLarge = large.Strategies.First(s => s.Name == "Sequential").MedianMs;
         using var writer = new StreamWriter(csvPath, append: false);
-        writer.WriteLine("Strategy,DatasetLabel,RowCount,LowStockRows,MedianMs,AllTimingsMs,SpeedupVsSequentialAtLarge");
+        writer.WriteLine("Strategy,DatasetLabel,RowCount,LowStockRows,MedianMs,AllTimingsMs,SpeedupVsSequentialRanges,SpeedupVsSingleQuery,ThreadsUsed,CorrectRepetitions");
         foreach (var dataset in new[] { small, large })
         {
             foreach (var s in dataset.Strategies)
             {
-                var speedup = dataset.Label == large.Label ? sequentialLarge / s.MedianMs : double.NaN;
+                var vsRanges = Speedup(dataset, s);
+                var vsSingle = dataset.MedianOf(SingleQuery) / s.MedianMs;
                 var allTimings = string.Join(";", s.AllMs.Select(v => v.ToString("F3")));
-                writer.WriteLine($"{s.Name},{dataset.Label},{dataset.RowCount},{dataset.LowStockRows},{s.MedianMs:F3},{allTimings},{speedup:F3}");
+                writer.WriteLine($"{s.Name},{dataset.Label},{dataset.RowCount},{dataset.LowStockRows},{s.MedianMs:F3},{allTimings},{vsRanges:F3},{vsSingle:F3},{s.ThreadsUsed},{s.CorrectRepetitions}/{Repetitions}");
             }
         }
     }
+
+    /// <summary>Зберігає параметри середовища в текстовий файл.</summary>
+    public static void WriteEnvironment(string path)
+        => File.WriteAllLines(path, EnvironmentLines());
 }

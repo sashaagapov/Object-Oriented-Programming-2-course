@@ -1,5 +1,6 @@
 namespace AutoPartsWarehouse.Models;
 
+/// <summary>Модель автомобіля; з запчастинами пов’язана зв’язком «багато до багатьох» (сумісність).</summary>
 public class VehicleModel
 {
     public int Id { get; set; }

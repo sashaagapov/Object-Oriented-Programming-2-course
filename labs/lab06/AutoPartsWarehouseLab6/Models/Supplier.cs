@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace AutoPartsWarehouse.Models;
 
+/// <summary>Постачальник запчастин: назва й телефон.</summary>
 public class Supplier
 {
     public int Id { get; set; }

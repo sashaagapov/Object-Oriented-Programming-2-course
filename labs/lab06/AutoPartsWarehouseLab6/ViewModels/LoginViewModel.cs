@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace AutoPartsWarehouse.ViewModels;
 
+/// <summary>Форма входу.</summary>
 public class LoginViewModel
 {
     [Required, EmailAddress]

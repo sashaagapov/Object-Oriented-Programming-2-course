@@ -1,7 +1,9 @@
 namespace AutoPartsWarehouse.Models;
 
+/// <summary>Демонстраційні дані нової бази: запчастини, постачальники, замовлення, моделі авто й історичні видачі.</summary>
 public static class SeedData
 {
+    /// <summary>Додає кожну групу даних лише тоді, коли відповідна таблиця порожня, тож повторний виклик нічого не дублює.</summary>
     public static void Initialize(WarehouseContext context)
     {
         if (!context.AutoParts.Any())

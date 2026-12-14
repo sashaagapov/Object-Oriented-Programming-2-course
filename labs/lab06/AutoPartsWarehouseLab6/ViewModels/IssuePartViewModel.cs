@@ -3,6 +3,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace AutoPartsWarehouse.ViewModels;
 
+/// <summary>Форма оформлення видачі запчастини.</summary>
 public class IssuePartViewModel
 {
     public int AutoPartId { get; set; }

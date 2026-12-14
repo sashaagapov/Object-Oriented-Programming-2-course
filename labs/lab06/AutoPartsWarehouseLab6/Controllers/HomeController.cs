@@ -4,6 +4,7 @@ using AutoPartsWarehouse.Models;
 
 namespace AutoPartsWarehouse.Controllers;
 
+/// <summary>Службові сторінки: головна, конфіденційність і помилка.</summary>
 public class HomeController : Controller
 {
     private readonly ILogger<HomeController> _logger;
@@ -23,6 +24,7 @@ public class HomeController : Controller
         return View();
     }
 
+    /// <summary>Сторінка помилки з ідентифікатором запиту; відповідь не кешується.</summary>
     [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
     public IActionResult Error()
     {
