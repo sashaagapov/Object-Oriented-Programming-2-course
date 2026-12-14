@@ -5,10 +5,8 @@ using Microsoft.EntityFrameworkCore;
 namespace AutoPartsWarehouse.ViewComponents;
 
 /// <summary>
-/// Невелике повідомлення менеджеру про критичні залишки (UML ЛР1: «Повідомити менеджера
-/// про критичний залишок»). Запитує лічильник заново на кожному показі сторінки, тому дані
-/// завжди актуальні після складських операцій — окремого сповіщення чи фонової служби не
-/// потрібно.
+/// Банер менеджеру про нові повідомлення комірників щодо критичного залишку (UML: «Повідомити
+/// менеджера про критичний залишок»). Лічильник запитується заново на кожному показі сторінки.
 /// </summary>
 public class CriticalStockBannerViewComponent : ViewComponent
 {
@@ -21,10 +19,8 @@ public class CriticalStockBannerViewComponent : ViewComponent
 
     public async Task<IViewComponentResult> InvokeAsync()
     {
-        var criticalCount = await _context.AutoParts
-            .CountAsync(part => part.QuantityInStock <= part.MinimumStock);
-        ViewData["OpenNotices"] = await _context.CriticalStockNotices
+        var openNotices = await _context.CriticalStockNotices
             .CountAsync(notice => notice.AcknowledgedAt == null);
-        return View(criticalCount);
+        return View(openNotices);
     }
 }

@@ -123,6 +123,19 @@ public class PurchaseOrdersController : Controller
         };
 
         _context.PurchaseOrders.Add(order);
+
+        var actor = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var orderedPartIds = order.Items.Select(item => item.AutoPartId).ToList();
+        var openNotices = await _context.CriticalStockNotices
+            .Where(notice => notice.AcknowledgedAt == null && orderedPartIds.Contains(notice.AutoPartId))
+            .ToListAsync();
+        foreach (var notice in openNotices)
+        {
+            notice.AcknowledgedAt = DateTime.UtcNow;
+            notice.AcknowledgedByUserId = actor;
+            notice.ResolvingPurchaseOrder = order;
+        }
+
         await _context.SaveChangesAsync();
         return RedirectToAction(nameof(Details), new { id = order.Id });
     }

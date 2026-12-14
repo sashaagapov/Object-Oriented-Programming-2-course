@@ -39,6 +39,49 @@ public class UseCaseCoverageTests : IDisposable
     }
 
     [Fact]
+    public async Task AutoPartCreateAndEdit_SaveAndReplaceCompatibleVehicleModels()
+    {
+        int firstId, secondId;
+        using (var context = NewContext())
+        {
+            var first = new VehicleModel { Brand = "UCBrand", ModelName = "Edit-A", ProductionYear = 2019 };
+            var second = new VehicleModel { Brand = "UCBrand", ModelName = "Edit-B", ProductionYear = 2021 };
+            context.AddRange(first, second);
+            await context.SaveChangesAsync();
+            firstId = first.Id;
+            secondId = second.Id;
+        }
+
+        using (var context = NewContext())
+        {
+            var controller = new AutoPartsController(context);
+            TestDb.ActAs(controller, "manager-1");
+            var created = await controller.Create(new AutoPart { Name = "UC сумісність", Manufacturer = "UC", MinimumStock = 1 }, new List<int> { firstId });
+            Assert.IsType<RedirectToActionResult>(created);
+        }
+
+        int partId;
+        using (var context = NewContext())
+        {
+            var part = context.AutoParts.Single(p => p.Name == "UC сумісність");
+            partId = part.Id;
+            Assert.Equal(new[] { firstId }, context.Entry(part).Collection(p => p.VehicleModels).Query().Select(v => v.Id).ToArray());
+        }
+
+        using (var context = NewContext())
+        {
+            var controller = new AutoPartsController(context);
+            TestDb.ActAs(controller, "manager-1");
+            var edited = await controller.Edit(partId, new AutoPart { Id = partId, Name = "UC сумісність", Manufacturer = "UC", MinimumStock = 1 }, new List<int> { secondId, 999999 });
+            Assert.IsType<RedirectToActionResult>(edited);
+        }
+
+        using var verify = NewContext();
+        var saved = verify.AutoParts.Single(p => p.Id == partId);
+        Assert.Equal(new[] { secondId }, verify.Entry(saved).Collection(p => p.VehicleModels).Query().Select(v => v.Id).ToArray());
+    }
+
+    [Fact]
     public async Task PurchaseOrderCreate_FromCriticalPart_PrefillsFirstItem()
     {
         int partId;
@@ -149,6 +192,48 @@ public class UseCaseCoverageTests : IDisposable
         var notices = verify.CriticalStockNotices.Where(n => n.AutoPartId == partId).ToList();
         Assert.Equal(2, notices.Count);
         Assert.Single(notices, n => n.AcknowledgedAt != null && n.AcknowledgedByUserId == manager);
+    }
+
+    [Fact]
+    public async Task CreatingPurchaseOrder_ClosesOpenNotice_OnlyForOrderedParts()
+    {
+        var orderedPartId = await AddPartAsync("UC замовлена", quantity: 0, minimum: 2);
+        var otherPartId = await AddPartAsync("UC незамовлена", quantity: 0, minimum: 2);
+        var worker = await AddUserAsync("worker-notice-5");
+        var manager = await AddUserAsync("manager-notice-5");
+        int supplierId;
+        using (var context = NewContext())
+        {
+            var supplier = new Supplier { Name = "UC постачальник", Phone = "+380500000000" };
+            context.Suppliers.Add(supplier);
+            await context.SaveChangesAsync();
+            supplierId = supplier.Id;
+            var workerController = new AutoPartsController(context);
+            TestDb.ActAs(workerController, worker);
+            await workerController.NotifyManager(orderedPartId);
+            await workerController.NotifyManager(otherPartId);
+        }
+
+        int orderId;
+        using (var context = NewContext())
+        {
+            var controller = new PurchaseOrdersController(context);
+            TestDb.ActAs(controller, manager);
+            var result = await controller.Create(new CreatePurchaseOrderViewModel
+            {
+                SupplierId = supplierId,
+                Items = new List<PurchaseOrderItemInput> { new() { AutoPartId = orderedPartId, Quantity = 5 } }
+            });
+            Assert.IsType<RedirectToActionResult>(result);
+            orderId = context.PurchaseOrders.Single(o => o.SupplierId == supplierId).Id;
+        }
+
+        using var verify = NewContext();
+        var closed = verify.CriticalStockNotices.Single(n => n.AutoPartId == orderedPartId);
+        Assert.NotNull(closed.AcknowledgedAt);
+        Assert.Equal(orderId, closed.ResolvingPurchaseOrderId);
+        Assert.Equal(manager, closed.AcknowledgedByUserId);
+        Assert.Null(verify.CriticalStockNotices.Single(n => n.AutoPartId == otherPartId).AcknowledgedAt);
     }
 
     [Fact]

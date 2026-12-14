@@ -1,3 +1,4 @@
+@using Microsoft.AspNetCore.Mvc.Rendering
 @model AutoPartsWarehouse.Models.AutoPart
 
 <h1>Додати запчастину</h1>
@@ -24,6 +25,12 @@
         <label asp-for="MinimumStock">Мінімальний залишок</label>
         <input asp-for="MinimumStock" />
         <span asp-validation-for="MinimumStock" class="text-danger"></span>
+    </div>
+
+    <div>
+        <label for="vehicleModelIds">Сумісні моделі авто</label>
+        <select id="vehicleModelIds" name="vehicleModelIds" asp-items="(List<SelectListItem>)ViewBag.VehicleModelChoices" multiple size="6"></select>
+        <p class="form-text">Утримуйте Command на Mac або Ctrl у Windows, щоб вибрати кілька моделей.</p>
     </div>
 
     <button type="submit">Додати</button>

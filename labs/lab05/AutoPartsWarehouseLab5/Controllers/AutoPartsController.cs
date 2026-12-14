@@ -57,14 +57,15 @@ public class AutoPartsController : Controller
     }
     [HttpGet]
     [Authorize(Roles = WarehouseRoles.Manager)]
-    public IActionResult Create()
+    public async Task<IActionResult> Create()
     {
+        await FillVehicleModelChoices(null);
         return View();
     }
     [HttpPost]
     [Authorize(Roles = WarehouseRoles.Manager)]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Create([Bind("Name,Manufacturer,MinimumStock")] AutoPart autoPart)
+    public async Task<IActionResult> Create([Bind("Name,Manufacturer,MinimumStock")] AutoPart autoPart, List<int>? vehicleModelIds = null)
     {
         NormalizeNameAndManufacturer(autoPart);
 
@@ -76,9 +77,11 @@ public class AutoPartsController : Controller
 
         if (!ModelState.IsValid)
         {
+            await FillVehicleModelChoices(vehicleModelIds);
             return View(autoPart);
         }
 
+        autoPart.VehicleModels = await LoadVehicleModels(vehicleModelIds);
         _context.AutoParts.Add(autoPart);
         try
         {
@@ -88,6 +91,7 @@ public class AutoPartsController : Controller
         {
             ModelState.AddModelError(string.Empty,
                 "Запчастина з такою назвою та виробником уже існує. Змініть її кількість у наявному записі.");
+            await FillVehicleModelChoices(vehicleModelIds);
             return View(autoPart);
         }
 
@@ -97,19 +101,22 @@ public class AutoPartsController : Controller
     [Authorize(Roles = WarehouseRoles.Manager)]
     public async Task<IActionResult> Edit(int id)
     {
-        var autoPart = await _context.AutoParts.FindAsync(id);
+        var autoPart = await _context.AutoParts
+            .Include(part => part.VehicleModels)
+            .FirstOrDefaultAsync(part => part.Id == id);
 
         if (autoPart == null)
         {
             return NotFound();
         }
 
+        await FillVehicleModelChoices(autoPart.VehicleModels.Select(vehicle => vehicle.Id));
         return View(autoPart);
     }
     [HttpPost]
     [Authorize(Roles = WarehouseRoles.Manager)]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Edit(int id, [Bind("Id,Name,Manufacturer,MinimumStock")] AutoPart autoPart)
+    public async Task<IActionResult> Edit(int id, [Bind("Id,Name,Manufacturer,MinimumStock")] AutoPart autoPart, List<int>? vehicleModelIds = null)
     {
         if (id != autoPart.Id)
         {
@@ -126,10 +133,13 @@ public class AutoPartsController : Controller
 
         if (!ModelState.IsValid)
         {
+            await FillVehicleModelChoices(vehicleModelIds);
             return View(autoPart);
         }
 
-        var existingPart = await _context.AutoParts.FindAsync(id);
+        var existingPart = await _context.AutoParts
+            .Include(part => part.VehicleModels)
+            .FirstOrDefaultAsync(part => part.Id == id);
         if (existingPart == null)
         {
             return NotFound();
@@ -138,6 +148,11 @@ public class AutoPartsController : Controller
         existingPart.Name = autoPart.Name;
         existingPart.Manufacturer = autoPart.Manufacturer;
         existingPart.MinimumStock = autoPart.MinimumStock;
+        existingPart.VehicleModels.Clear();
+        foreach (var vehicle in await LoadVehicleModels(vehicleModelIds))
+        {
+            existingPart.VehicleModels.Add(vehicle);
+        }
         try
         {
             await _context.SaveChangesAsync();
@@ -146,10 +161,33 @@ public class AutoPartsController : Controller
         {
             ModelState.AddModelError(string.Empty,
                 "Запчастина з такою назвою та виробником уже існує.");
+            await FillVehicleModelChoices(vehicleModelIds);
             return View(autoPart);
         }
 
         return RedirectToAction(nameof(Index));
+    }
+
+    private async Task<List<VehicleModel>> LoadVehicleModels(IEnumerable<int>? ids)
+    {
+        var selected = (ids ?? Enumerable.Empty<int>()).Distinct().ToList();
+        return await _context.VehicleModels
+            .Where(vehicle => selected.Contains(vehicle.Id))
+            .ToListAsync();
+    }
+
+    private async Task FillVehicleModelChoices(IEnumerable<int>? selectedIds)
+    {
+        var selected = (selectedIds ?? Enumerable.Empty<int>()).ToHashSet();
+        var vehicles = await _context.VehicleModels
+            .OrderBy(vehicle => vehicle.Brand).ThenBy(vehicle => vehicle.ModelName)
+            .ToListAsync();
+        ViewBag.VehicleModelChoices = vehicles
+            .Select(vehicle => new SelectListItem(
+                $"{vehicle.Brand} {vehicle.ModelName} ({vehicle.ProductionYear})",
+                vehicle.Id.ToString(),
+                selected.Contains(vehicle.Id)))
+            .ToList();
     }
 
     private async Task<bool> PartAlreadyExists(string name, string manufacturer, int? excludedId = null)
@@ -349,7 +387,7 @@ public class AutoPartsController : Controller
         notice.AcknowledgedAt = DateTime.UtcNow;
         notice.AcknowledgedByUserId = actor;
         await _context.SaveChangesAsync();
-        TempData["Success"] = "Повідомлення позначено як опрацьоване.";
+        TempData["Success"] = "Повідомлення закрито без створення замовлення.";
         return RedirectToAction(nameof(Notices));
     }
 

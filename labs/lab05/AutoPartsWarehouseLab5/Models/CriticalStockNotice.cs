@@ -11,4 +11,6 @@ public class CriticalStockNotice
     public ApplicationUser NotifiedByUser { get; set; } = null!;
     public DateTime? AcknowledgedAt { get; set; }
     public string? AcknowledgedByUserId { get; set; }
+    public int? ResolvingPurchaseOrderId { get; set; }
+    public PurchaseOrder? ResolvingPurchaseOrder { get; set; }
 }

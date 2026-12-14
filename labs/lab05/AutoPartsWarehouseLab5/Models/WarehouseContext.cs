@@ -67,6 +67,11 @@ public class WarehouseContext : IdentityDbContext<ApplicationUser>
             .WithMany()
             .HasForeignKey(notice => notice.NotifiedByUserId)
             .OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<CriticalStockNotice>()
+            .HasOne(notice => notice.ResolvingPurchaseOrder)
+            .WithMany()
+            .HasForeignKey(notice => notice.ResolvingPurchaseOrderId)
+            .OnDelete(DeleteBehavior.SetNull);
         // Не більше одного неопрацьованого повідомлення на запчастину — гарантує сама БД.
         modelBuilder.Entity<CriticalStockNotice>()
             .HasIndex(notice => notice.AutoPartId)

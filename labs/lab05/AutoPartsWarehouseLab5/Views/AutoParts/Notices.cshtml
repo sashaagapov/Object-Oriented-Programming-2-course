@@ -14,7 +14,15 @@
             <td>
                 @if (notice.AcknowledgedAt.HasValue)
                 {
-                    <span>Опрацьовано @notice.AcknowledgedAt.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm"), @names.GetValueOrDefault(notice.AcknowledgedByUserId ?? "", "Невідомо")</span>
+                    @if (notice.ResolvingPurchaseOrderId.HasValue)
+                    {
+                        <span>Опрацьовано: створено <a asp-controller="PurchaseOrders" asp-action="Details" asp-route-id="@notice.ResolvingPurchaseOrderId">замовлення № @notice.ResolvingPurchaseOrderId</a></span>
+                    }
+                    else
+                    {
+                        <span>Закрито без замовлення</span>
+                    }
+                    <div class="text-muted">@notice.AcknowledgedAt.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm"), @names.GetValueOrDefault(notice.AcknowledgedByUserId ?? "", "Невідомо")</div>
                 }
                 else
                 {
@@ -25,8 +33,9 @@
                 @if (!notice.AcknowledgedAt.HasValue)
                 {
                     <a asp-controller="PurchaseOrders" asp-action="Create" asp-route-autoPartId="@notice.AutoPartId">Замовити</a>
-                    <form asp-action="AcknowledgeNotice" asp-route-id="@notice.Id" method="post" class="d-inline">
-                        <button class="btn btn-sm btn-outline-primary">Позначити опрацьованим</button>
+                    <form asp-action="AcknowledgeNotice" asp-route-id="@notice.Id" method="post" class="d-inline"
+                          onsubmit="return confirm('Замовлення на цю запчастину не створено. Закрити повідомлення без замовлення?')">
+                        <button class="btn btn-sm btn-outline-secondary">Закрити без замовлення</button>
                     </form>
                 }
             </td>

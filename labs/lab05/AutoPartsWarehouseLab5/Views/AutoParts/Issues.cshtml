@@ -13,10 +13,22 @@
             <td>@issue.StatusLabel
                 <details><summary>Історія дій</summary>
                     <div>Оформив: @names.GetValueOrDefault(issue.CreatedByUserId ?? "", "Історичний запис")</div>
-                    @if (issue.PaymentConfirmedAt.HasValue) { <div>Оплату підтвердив: @names.GetValueOrDefault(issue.PaymentConfirmedByUserId ?? "", "Історичний запис"), @issue.PaymentConfirmedAt.Value.ToLocalTime().ToString("g")</div> }
-                    @if (issue.IssuedAt.HasValue) { <div>Видано: @issue.IssuedAt.Value.ToLocalTime().ToString("g"), @names.GetValueOrDefault(issue.IssuedByUserId ?? "", "Історичний запис")</div> }
-                    @if (issue.CancelledAt.HasValue) { <div>Анулювання: @issue.CancelledAt.Value.ToLocalTime().ToString("g"), @names.GetValueOrDefault(issue.CancelledByUserId ?? "", "Історичний запис"), @issue.CancellationReason</div> }
-                    @if (issue.ReturnedAt.HasValue) { <div>Повернення: @issue.ReturnedAt.Value.ToLocalTime().ToString("g"), @names.GetValueOrDefault(issue.ReturnedByUserId ?? "", "Історичний запис"), @issue.ReturnReason</div> }
+                    @if (issue.PaymentConfirmedAt.HasValue)
+                    {
+                        <div>Оплату підтвердив: @names.GetValueOrDefault(issue.PaymentConfirmedByUserId ?? "", "Історичний запис"), @issue.PaymentConfirmedAt.Value.ToLocalTime().ToString("g")</div>
+                    }
+                    @if (issue.IssuedAt.HasValue)
+                    {
+                        <div>Видано: @issue.IssuedAt.Value.ToLocalTime().ToString("g"), @names.GetValueOrDefault(issue.IssuedByUserId ?? "", "Історичний запис")</div>
+                    }
+                    @if (issue.CancelledAt.HasValue)
+                    {
+                        <div>Анулювання: @issue.CancelledAt.Value.ToLocalTime().ToString("g"), @names.GetValueOrDefault(issue.CancelledByUserId ?? "", "Історичний запис"), @issue.CancellationReason</div>
+                    }
+                    @if (issue.ReturnedAt.HasValue)
+                    {
+                        <div>Повернення: @issue.ReturnedAt.Value.ToLocalTime().ToString("g"), @names.GetValueOrDefault(issue.ReturnedByUserId ?? "", "Історичний запис"), @issue.ReturnReason</div>
+                    }
                 </details></td>
             <td>
                 @if (issue.Status == PartIssueStatus.Pending)

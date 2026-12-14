@@ -155,6 +155,9 @@ namespace AutoPartsWarehouse.Migrations
                     b.Property<int>("QuantityAtNotice")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("ResolvingPurchaseOrderId")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AutoPartId")
@@ -162,6 +165,8 @@ namespace AutoPartsWarehouse.Migrations
                         .HasFilter("\"AcknowledgedAt\" IS NULL");
 
                     b.HasIndex("NotifiedByUserId");
+
+                    b.HasIndex("ResolvingPurchaseOrderId");
 
                     b.ToTable("CriticalStockNotices");
                 });
@@ -521,9 +526,16 @@ namespace AutoPartsWarehouse.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("AutoPartsWarehouse.Models.PurchaseOrder", "ResolvingPurchaseOrder")
+                        .WithMany()
+                        .HasForeignKey("ResolvingPurchaseOrderId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("AutoPart");
 
                     b.Navigation("NotifiedByUser");
+
+                    b.Navigation("ResolvingPurchaseOrder");
                 });
 
             modelBuilder.Entity("AutoPartsWarehouse.Models.PartIssue", b =>
